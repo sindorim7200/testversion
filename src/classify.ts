@@ -52,10 +52,14 @@ export function classify(request: QuoteRequest, rules: ReadonlySet<RuleId>): Cla
   }
 
   const late = request.stock < request.qty && request.restockDay > request.neededDay;
-  if (!request.discontinued && !late) return { kind: 'standard' };
+  if (!request.discontinued && !late) {
+    return request.stock >= request.qty
+      ? { kind: 'standard', basis: 'stock', reason: '필수 규격이 모두 있고, 재고로 바로 보낼 수 있습니다.' }
+      : { kind: 'standard', basis: 'restock', reason: '필수 규격이 모두 있고, 추가 입고로 필요한 날짜를 맞출 수 있습니다.' };
+  }
 
   if (rules.has('tape-color') && request.category === '절연테이프' && onlyColorDiffers(request)) {
-    return { kind: 'standard' };
+    return { kind: 'standard', basis: 'tape-color', reason: '색상만 다른 절연테이프입니다. 기준 개선에서 적용한 기준입니다.' };
   }
 
   let reason = '요청품 재고가 부족함';
@@ -65,6 +69,12 @@ export function classify(request: QuoteRequest, rules: ReadonlySet<RuleId>): Cla
   return { kind: 'exception', type: '대체품 필요', reason };
 }
 
+export function questionFor(item: string, names: string[]): string {
+  if (names.length === 0) return '';
+  const particle = hasFinalConsonant(names[names.length - 1]) ? '을' : '를';
+  return `${item}의 ${names.join(', ')}${particle} 알려주실 수 있을까요? 확인되는 대로 견적을 보내드리겠습니다.`;
+}
+
 export function draftQuestion(request: QuoteRequest, rules: ReadonlySet<RuleId>): string {
   if (request.question) return request.question;
   let names = missingSpecs(request);
@@ -72,7 +82,28 @@ export function draftQuestion(request: QuoteRequest, rules: ReadonlySet<RuleId>)
   if (request.category === '육각볼트' && !rules.has('bolt-material')) {
     names = names.filter((name) => name !== '재질');
   }
-  if (names.length === 0) return '';
-  const particle = hasFinalConsonant(names[names.length - 1]) ? '을' : '를';
-  return `${request.item}의 ${names.join(', ')}${particle} 알려주실 수 있을까요? 확인되는 대로 견적을 보내드리겠습니다.`;
+  return questionFor(request.item, names);
+}
+
+const SPEC_PATTERNS: Record<string, RegExp> = {
+  안지름: /(\d+(?:\.\d+)?)\s*(?:mm|밀리)/i,
+  '사용 압력': /(\d+)\s*(?:bar|바)/i,
+  길이: /(\d+(?:\.\d+)?)\s*(?:mm|밀리)/i,
+  폭: /(\d+)\s*(?:mm|밀리)/i,
+  나사: /\b(M\d+)/i,
+  재질: /(스테인리스|나일론|탄소강|황동)/,
+  색상: /(검정|녹색|빨강|파랑|노랑|흰색)/,
+  '크기(mm)': /(\d{3}\s*[×xX*]\s*\d{3}(?:\s*[×xX*]\s*\d{2})?)/,
+};
+
+/** 글에서 규격을 읽는다. 지금은 정해진 표현만 찾으며, 읽은 값은 담당자가 확인한다. */
+export function readSpecs(text: string, names: string[]): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of names) {
+    const match = SPEC_PATTERNS[name]?.exec(text);
+    if (!match) continue;
+    const value = match[1].replace(/\s/g, '').replace(/[xX*]/g, '×');
+    found[name] = name === '사용 압력' ? `${value}bar` : ['안지름', '길이', '폭'].includes(name) ? `${value}mm` : value;
+  }
+  return found;
 }
