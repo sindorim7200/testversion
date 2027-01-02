@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { ExceptionType } from './types';
+import type { ExceptionType } from '../core/types.ts';
 
 export const TYPE_TONE: Record<ExceptionType, string> = {
   '대체품 필요': 'info',
@@ -70,4 +70,28 @@ export function Dialog({ title, sub, close, submit, children }: {
       </form>
     </dialog>
   );
+}
+
+/** 견적을 보고 있던 시간(초). 다른 탭을 보는 동안은 세지 않는다. */
+export function useReviewTime(id: string): () => number {
+  const time = useRef({ total: 0, since: 0 });
+  useEffect(() => {
+    const now = time.current;
+    now.total = 0;
+    now.since = document.hidden ? 0 : Date.now();
+    const onChange = () => {
+      if (document.hidden) {
+        if (now.since) now.total += Date.now() - now.since;
+        now.since = 0;
+      } else {
+        now.since = Date.now();
+      }
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, [id]);
+  return () => {
+    const { total, since } = time.current;
+    return (total + (since ? Date.now() - since : 0)) / 1000;
+  };
 }

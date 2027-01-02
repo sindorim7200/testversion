@@ -1,32 +1,27 @@
 import { useState } from 'react';
-import type { Act, View } from './App';
-import { differingSpecs, draftQuestion } from './classify';
-import { CorrectionDialog, QuestionDialog, RejectDialog } from './dialogs';
-import { appliedRules, candidatesOf, type Row, type State } from './state';
-import { amount, Deadline, TYPE_TONE } from './ui';
-
-const WHY = ['사용 조건에 맞음', '납기를 맞출 수 있음', '가격이 맞음', '기타'] as const;
+import { WHY, type QuoteRow } from '../core/service.ts';
+import type { Act, Go, View } from './App.tsx';
+import { CorrectionDialog, HistoryDialog, QuestionDialog, RejectDialog } from './dialogs.tsx';
+import { amount, Deadline, TYPE_TONE, useReviewTime } from './ui.tsx';
 
 interface Props {
-  row: Row;
-  state: State;
+  row: QuoteRow;
   act: Act;
-  go: (view: View, keepToast?: boolean) => void;
+  go: Go;
 }
 
-export function Review({ row, state, act, go }: Props) {
-  const { request, result, source } = row;
-  const candidates = candidatesOf(row);
+export function Review({ row, act, go }: Props) {
+  const { request, result, source, candidates, messages } = row;
+  const elapsed = useReviewTime(request.id);
   const [selected, setSelected] = useState(-1);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const [why, setWhy] = useState<string>('');
   const [showSource, setShowSource] = useState(false);
-  const [dialog, setDialog] = useState<'ask' | 'reject' | 'correct' | null>(null);
+  const [dialog, setDialog] = useState<'ask' | 'reject' | 'correct' | 'history' | null>(null);
 
   const choice = candidates[selected];
-  const messages = state.messages[request.id] ?? [];
   const list: View = { name: 'list', tab: 'exception' };
-  const needsWhy = !!choice && differingSpecs(request, choice).length > 0;
+  const needsWhy = !!choice?.differs;
   const unconfirmed = choice ? choice.confirms.length - confirmed.length : 0;
   const blocked = !choice ? '후보를 고르세요'
     : unconfirmed > 0 ? `확인할 내용이 ${unconfirmed}개 남음`
@@ -55,6 +50,7 @@ export function Review({ row, state, act, go }: Props) {
         {source === '시스템 분류' && !request.controlled && candidates.length > 0 && (
           <button className="link" onClick={() => setDialog('correct')}>분류 정정</button>
         )}
+        <button className="link" onClick={() => setDialog('history')}>처리 이력</button>
         <span className="end">회신 마감 <Deadline value={request.deadline} /></span>
       </div>
 
@@ -171,9 +167,9 @@ export function Review({ row, state, act, go }: Props) {
             <button
               className="primary"
               disabled={!!blocked}
-              onClick={() => {
-                act({ type: 'decide', id: request.id, decision: { outcome: 'approved', offered: choice.name, reason: why || undefined } }, `${request.item} 견적을 승인했습니다.`);
-                go(list, true);
+              onClick={async () => {
+                const decision = { outcome: 'approved' as const, offered: choice.name, reason: why || undefined };
+                if (await act({ type: 'decide', id: request.id, decision, confirmed }, `${request.item} 견적을 승인했습니다.`, elapsed())) go(list, true);
               }}
             >
               {blocked || `후보 ${selected + 1}로 승인`}
@@ -182,33 +178,33 @@ export function Review({ row, state, act, go }: Props) {
         )}
       </div>
 
+      {dialog === 'history' && <HistoryDialog id={request.id} close={() => setDialog(null)} />}
       {dialog === 'ask' && (
         <QuestionDialog
-          initial={draftQuestion(request, appliedRules(state))}
+          initial={row.draft}
           close={() => setDialog(null)}
-          save={(text) => {
-            act({ type: 'ask', id: request.id, text }, `${request.id}을 고객 답변 대기로 옮겼습니다.`);
-            go(list, true);
+          save={async (text) => {
+            if (await act({ type: 'ask', id: request.id, text }, `질문을 저장하고 ${request.id} 견적을 답변 대기로 옮겼습니다.`)) go(list, true);
+            else setDialog(null);
           }}
         />
       )}
       {dialog === 'reject' && (
         <RejectDialog
           close={() => setDialog(null)}
-          save={(reason, memo) => {
-            act({ type: 'decide', id: request.id, decision: { outcome: 'rejected', reason, memo } }, `${request.item} 견적을 반려했습니다.`);
-            go(list, true);
+          save={async (reason, memo) => {
+            if (await act({ type: 'decide', id: request.id, decision: { outcome: 'rejected', reason, memo }, confirmed: [] }, `${request.item} 견적을 반려했습니다.`, elapsed())) go(list, true);
+            else setDialog(null);
           }}
         />
       )}
       {dialog === 'correct' && (
         <CorrectionDialog
           row={row}
-          state={state}
           close={() => setDialog(null)}
-          save={(correction) => {
-            act({ type: 'correct', id: request.id, correction }, `${request.id}을 표준 건으로 정정했습니다. 표준 점검으로 옮겼습니다.`);
-            go(list, true);
+          save={async (correction) => {
+            if (await act({ type: 'correct', id: request.id, correction }, `${request.id} 분류를 정정하고 표준 점검으로 옮겼습니다.`, elapsed())) go(list, true);
+            else setDialog(null);
           }}
         />
       )}

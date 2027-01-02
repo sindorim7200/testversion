@@ -1,4 +1,4 @@
-import type { QuoteRequest } from './types';
+import type { QuoteRequest, RuleId } from './types.ts';
 
 // 모두 시연용 가상 데이터다. 기준일은 2027년 1월 4일(월)이다.
 
@@ -281,11 +281,12 @@ export interface SentQuote {
   substitute: boolean;
   waited: string;
   note: string;
-  rule?: 'tape-color';
+  /** 이 견적의 결과가 근거가 되는 기준 */
+  rule?: RuleId;
 }
 
 export const SENT: SentQuote[] = [
-  { id: 'Q-0088', item: '절연테이프 19mm · 300개', offered: '같은 제품 검정', substitute: true, waited: '5일째', note: '녹색을 요청했고, 같은 제품 검정을 제안했습니다.', rule: 'tape-color' },
+  { id: 'Q-0088', item: '절연테이프 19mm · 300개', offered: '같은 제품 검정', substitute: true, waited: '5일째', note: '녹색을 요청했고, 같은 제품 검정을 제안했습니다.', rule: 'spec:절연테이프:색상' },
   { id: 'Q-0091', item: '볼베어링 6205 ZZ · 80개', offered: '6205 2RS', substitute: true, waited: '4일째', note: '금속 커버형을 요청했고, 고무 밀봉형을 제안했습니다.' },
   { id: 'Q-0095', item: '안전화 270 · 40켤레', offered: '요청품', substitute: false, waited: '3일째', note: '요청품 그대로 제안했습니다.' },
   { id: 'Q-0098', item: '볼밸브 20A · 25개', offered: '요청품', substitute: false, waited: '3일째', note: '요청품 그대로 제안했습니다.' },

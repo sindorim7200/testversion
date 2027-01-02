@@ -51,10 +51,15 @@ export interface QuoteRequest {
   sampleAnswer?: string;
 }
 
-export type RuleId = 'tape-color' | 'bolt-material';
+/**
+ * 기준의 이름표.
+ * - spec:품목:규격 은 그 규격만 다르면 표준 건으로 처리한다.
+ * - ask:품목:규격 은 그 규격이 빠지면 함께 질문한다.
+ */
+export type RuleId = `spec:${string}:${string}` | `ask:${string}:${string}`;
 export type RuleStatus = 'proposed' | 'applied' | 'held' | 'kept';
 /** 표준 건으로 본 이유. 같은 이유로 분류된 건을 함께 점검할 때 쓴다. */
-export type Basis = 'stock' | 'restock' | 'tape-color' | 'manual';
+export type Basis = 'stock' | 'restock' | 'manual' | RuleId;
 
 export type Classification =
   | { kind: 'standard'; basis: Basis; reason: string }

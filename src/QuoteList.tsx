@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import type { Act, Tab, View } from './App';
-import { AnswerDialog } from './dialogs';
-import { StandardCheck } from './StandardCheck';
-import { rowsOf, samplesOf, type Row, type State } from './state';
-import { amount, Deadline, TYPE_TONE } from './ui';
+import type { QuoteRow, View as Data } from '../core/service.ts';
+import type { Act, Go, Tab, View } from './App.tsx';
+import { AnswerDialog, HistoryDialog } from './dialogs.tsx';
+import { StandardCheck } from './StandardCheck.tsx';
+import { amount, Deadline, TYPE_TONE } from './ui.tsx';
 
 const TABS: { tab: Tab; label: string }[] = [
   { tab: 'exception', label: '예외 판단' },
@@ -13,25 +13,26 @@ const TABS: { tab: Tab; label: string }[] = [
 ];
 
 const DEADLINES = ['오늘', '내일'];
-const urgency = ({ request: { deadline } }: Row) => {
+const urgency = ({ request: { deadline } }: QuoteRow) => {
   const day = DEADLINES.findIndex((d) => deadline.startsWith(d));
   return `${day < 0 ? 9 : day}${deadline}`;
 };
 
 interface Props {
-  state: State;
+  data: Data;
   tab: Tab;
   act: Act;
-  go: (view: View, keepToast?: boolean) => void;
+  go: Go;
 }
 
-export function QuoteList({ state, tab, act, go }: Props) {
-  const [answering, setAnswering] = useState<Row | null>(null);
-  const rows = rowsOf(state);
+export function QuoteList({ data, tab, act, go }: Props) {
+  const [answering, setAnswering] = useState<QuoteRow | null>(null);
+  const [history, setHistory] = useState<string | null>(null);
+  const rows = data.rows;
   const shown = rows.filter((row) => row.place === tab);
   const count = (place: Tab) => rows.filter((row) => row.place === place).length;
   const standard = count('standard');
-  const left = samplesOf(state, rows).filter((row) => !state.checked.includes(row.request.id)).length;
+  const left = rows.filter((row) => data.samples.includes(row.request.id) && !row.checked).length;
   const open = rows.length - count('done');
 
   return (
@@ -46,7 +47,7 @@ export function QuoteList({ state, tab, act, go }: Props) {
         ))}
       </div>
 
-      {tab === 'standard' && standard > 0 && <StandardCheck state={state} act={act} go={go} />}
+      {tab === 'standard' && standard > 0 && <StandardCheck data={data} act={act} go={go} />}
 
       {shown.length === 0 && (
         <div className="panel empty">
@@ -97,8 +98,8 @@ export function QuoteList({ state, tab, act, go }: Props) {
                 <tr key={row.request.id}>
                   <td className="id">{row.request.id}</td>
                   <td className="item">{row.request.item} · {amount(row.request)}</td>
-                  <td>{state.messages[row.request.id]?.filter((m) => m.from === '담당자').at(-1)?.text}</td>
-                  <td className="due">{state.waiting[row.request.id]}</td>
+                  <td>{row.messages.filter((m) => m.from === '담당자').at(-1)?.text}</td>
+                  <td className="due">{row.waiting}</td>
                   <td className="go">
                     <button className="link" aria-label={`${row.request.id} ${row.request.item} 답변 입력`} onClick={() => setAnswering(row)}>답변 입력</button>
                   </td>
@@ -113,11 +114,11 @@ export function QuoteList({ state, tab, act, go }: Props) {
         <div className="panel list">
           <table>
             <thead>
-              <tr><th>견적 번호</th><th>요청 품목</th><th>결정</th><th>제안한 품목</th><th>이유</th></tr>
+              <tr><th>견적 번호</th><th>요청 품목</th><th>결정</th><th>제안한 품목</th><th>이유</th><th><span className="hidden">이력</span></th></tr>
             </thead>
             <tbody>
-              {shown.map(({ request }) => {
-                const decision = state.decisions[request.id];
+              {shown.map(({ request, decision }) => {
+                if (!decision) return null;
                 return (
                   <tr key={request.id}>
                     <td className="id">{request.id}</td>
@@ -125,6 +126,7 @@ export function QuoteList({ state, tab, act, go }: Props) {
                     <td><span className={`chip ${decision.outcome === 'approved' ? 'ok' : 'bad'}`}>{decision.outcome === 'approved' ? '승인' : '반려'}</span></td>
                     <td>{decision.offered ?? '없음'}</td>
                     <td className="left">{[decision.reason, decision.memo].filter(Boolean).join(': ') || '요청품과 규격이 같음'}</td>
+                    <td className="go"><button className="link" aria-label={`${request.id} 처리 이력`} onClick={() => setHistory(request.id)}>처리 이력</button></td>
                   </tr>
                 );
               })}
@@ -140,13 +142,13 @@ export function QuoteList({ state, tab, act, go }: Props) {
         </div>
       )}
 
+      {history && <HistoryDialog id={history} close={() => setHistory(null)} />}
       {answering && (
         <AnswerDialog
           row={answering}
-          state={state}
           close={() => setAnswering(null)}
-          save={(text, specs, place) => {
-            act({ type: 'answer', id: answering.request.id, text, specs }, `${answering.request.id} 답변을 저장했습니다. ${place === 'standard' ? '표준 점검' : '예외 판단'}으로 옮겼습니다.`);
+          save={async (text, specs, place) => {
+            await act({ type: 'answer', id: answering.request.id, text, specs }, `${answering.request.id} 답변을 저장했습니다. ${place === 'standard' ? '표준 점검' : '예외 판단'}으로 옮겼습니다.`);
             setAnswering(null);
           }}
         />

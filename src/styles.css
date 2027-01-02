@@ -187,13 +187,31 @@ dialog h2 { font-size: 22px; }
 .toast button:hover:not(:disabled) { background: none; text-decoration: underline; }
 .toast :focus-visible { outline-color: #a9d0ff; }
 
+.actor { align-self: center; margin-left: -24px; }
+.actor select { min-height: 38px; padding: 4px 10px; }
+.offline { padding: 10px 32px; color: var(--bad); background: var(--bad-bg); }
+.toast.failed { background: var(--bad); }
+.toast.failed button { color: #fff; }
+.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 20px 0; }
+.figures .figure { margin: 6px 0; font-size: 28px; }
+.columns.effects { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.history { margin: 16px 0 0; padding: 0; list-style: none; }
+.history li { padding: 12px 0; border-top: 1px solid var(--line); }
+.history .chip { margin-left: 8px; }
+.undone { color: var(--sub); text-decoration: line-through; }
+
 @media (max-width: 960px) {
-  .columns, .columns.intake { grid-template-columns: minmax(0, 1fr); }
+  .figures { grid-template-columns: 1fr 1fr; }
+  .columns, .columns.intake, .columns.effects { grid-template-columns: minmax(0, 1fr); }
   .tall { max-height: 300px; }
 }
 @media (max-width: 720px) {
-  .top { flex-wrap: wrap; gap: 0 20px; padding: 8px 16px 0; }
-  .top nav { order: 3; width: 100%; gap: 20px; }
+  .figures { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .offline { padding-inline: 16px; }
+  .actor { margin: 0; }
+  .top { flex-wrap: wrap; gap: 0 12px; padding: 8px 16px 0; }
+  .top nav { order: 3; width: 100%; justify-content: space-between; gap: 8px; }
+  .top nav button { font-size: 14px; }
   main { padding-inline: 16px; }
   h1 { font-size: 22px; }
   .panel { padding: 16px; }

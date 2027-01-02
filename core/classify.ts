@@ -1,4 +1,4 @@
-import type { Candidate, Classification, QuoteRequest, RuleId } from './types';
+import type { Candidate, Classification, QuoteRequest, RuleId } from './types.ts';
 
 /** 요청 규격과 값이 다른 규격의 이름 */
 export function differingSpecs(request: QuoteRequest, candidate: Candidate): string[] {
@@ -8,6 +8,9 @@ export function differingSpecs(request: QuoteRequest, candidate: Candidate): str
 export function missingSpecs(request: QuoteRequest): string[] {
   return request.required.filter((key) => !request.specs[key]);
 }
+
+/** 앞말의 받침에 맞는 조사를 고른다. */
+export const josa = (word: string, withFinal: string, without: string) => word + (hasFinalConsonant(word) ? withFinal : without);
 
 function hasFinalConsonant(word: string): boolean {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
@@ -22,10 +25,14 @@ function missingReason(names: string[]): string {
   return `${joined}${hasFinalConsonant(last) ? '이' : '가'} 적혀 있지 않음`;
 }
 
-function onlyColorDiffers(request: QuoteRequest): boolean {
-  return request.candidates.some((candidate) => {
+export const specRule = (category: string, spec: string): RuleId => `spec:${category}:${spec}`;
+export const askRule = (category: string, spec: string): RuleId => `ask:${category}:${spec}`;
+
+/** 규격 하나만 다른 후보와 그 규격의 이름 */
+export function singleDifferences(request: QuoteRequest): { candidate: Candidate; spec: string }[] {
+  return request.candidates.flatMap((candidate) => {
     const diff = differingSpecs(request, candidate);
-    return diff.length === 1 && diff[0] === '색상';
+    return diff.length === 1 ? [{ candidate, spec: diff[0] }] : [];
   });
 }
 
@@ -58,8 +65,13 @@ export function classify(request: QuoteRequest, rules: ReadonlySet<RuleId>): Cla
       : { kind: 'standard', basis: 'restock', reason: '필수 규격이 모두 있고, 추가 입고로 필요한 날짜를 맞출 수 있습니다.' };
   }
 
-  if (rules.has('tape-color') && request.category === '절연테이프' && onlyColorDiffers(request)) {
-    return { kind: 'standard', basis: 'tape-color', reason: '색상만 다른 절연테이프입니다. 기준 개선에서 적용한 기준입니다.' };
+  const match = singleDifferences(request).find(({ spec }) => rules.has(specRule(request.category, spec)));
+  if (match) {
+    return {
+      kind: 'standard',
+      basis: specRule(request.category, match.spec),
+      reason: `${match.spec}만 다른 대체품이 있습니다. 기준 개선에서 적용한 기준입니다.`,
+    };
   }
 
   let reason = '요청품 재고가 부족함';
@@ -69,20 +81,23 @@ export function classify(request: QuoteRequest, rules: ReadonlySet<RuleId>): Cla
   return { kind: 'exception', type: '대체품 필요', reason };
 }
 
-export function questionFor(item: string, names: string[]): string {
+function questionFor(item: string, names: string[]): string {
   if (names.length === 0) return '';
   const particle = hasFinalConsonant(names[names.length - 1]) ? '을' : '를';
   return `${item}의 ${names.join(', ')}${particle} 알려주실 수 있을까요? 확인되는 대로 견적을 보내드리겠습니다.`;
 }
 
+/** 시스템이 질문에서 빠뜨리는 규격. 담당자가 덧붙인 기록이 쌓이면 기준으로 제안한다. */
+const NOT_ASKED: Record<string, string[]> = { 육각볼트: ['재질'] };
+
+/** 질문 초안에 넣는 규격 */
+export function askedSpecs(request: QuoteRequest, rules: ReadonlySet<RuleId>): string[] {
+  return missingSpecs(request).filter((name) =>
+    !NOT_ASKED[request.category]?.includes(name) || rules.has(askRule(request.category, name)));
+}
+
 export function draftQuestion(request: QuoteRequest, rules: ReadonlySet<RuleId>): string {
-  if (request.question) return request.question;
-  let names = missingSpecs(request);
-  // 기준을 적용하기 전에는 육각볼트의 재질을 질문에서 빠뜨린다. 담당자가 직접 덧붙이던 내용이다.
-  if (request.category === '육각볼트' && !rules.has('bolt-material')) {
-    names = names.filter((name) => name !== '재질');
-  }
-  return questionFor(request.item, names);
+  return request.question ?? questionFor(request.item, askedSpecs(request, rules));
 }
 
 const SPEC_PATTERNS: Record<string, RegExp> = {

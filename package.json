@@ -1,11 +1,21 @@
 {
-  "name": "quote-exception-review",
+  "name": "quote-review",
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "src/main.tsx",
+    "server/main.ts"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite",
+    "start": "npm run build && node --disable-warning=ExperimentalWarning server/main.ts",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "tsc --noEmit && vite build --mode demo --outDir dist-demo",
     "test": "vitest run"
   },
   "dependencies": {
@@ -13,6 +23,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

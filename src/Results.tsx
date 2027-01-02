@@ -1,18 +1,15 @@
 import { useState } from 'react';
-import type { Act } from './App';
-import type { SentQuote } from './data';
-import type { Result, State } from './state';
-import { Choices } from './ui';
+import type { SentQuote } from '../core/data.ts';
+import { ACCEPTED, LOST, OUTCOMES, type View as Data } from '../core/service.ts';
+import { ruleText, type Result } from '../core/state.ts';
+import type { Act } from './App.tsx';
+import { Choices } from './ui.tsx';
 
-const OUTCOMES = ['수주', '실주', '답변 없음'] as const;
-const ACCEPTED = ['받아들임', '거절함', '확인 못 함'] as const;
-const LOST = ['가격', '납기', '규격', '거래처 변경', '기타', '확인 못 함'] as const;
-
-export function Results({ state, act }: { state: State; act: Act }) {
-  const pending = state.sent.filter((quote) => !state.results[quote.id]);
+export function Results({ data, act }: { data: Data; act: Act }) {
+  const pending = data.sent;
   const [picked, setPicked] = useState<string | null>(null);
   const quote = pending.find((q) => q.id === picked) ?? pending[0];
-  const saved = Object.keys(state.results).length;
+  const saved = data.recorded;
 
   return (
     <>
@@ -38,9 +35,8 @@ export function Results({ state, act }: { state: State; act: Act }) {
           <ResultForm
             key={quote.id}
             quote={quote}
-            save={(result) => {
-              act({ type: 'result', id: quote.id, result }, `${quote.id} 결과를 저장했습니다.`);
-              setPicked(null);
+            save={async (result) => {
+              if (await act({ type: 'result', id: quote.id, result }, `${quote.id} 결과를 저장했습니다.`)) setPicked(null);
             }}
           />
         </div>
@@ -87,7 +83,7 @@ function ResultForm({ quote, save }: { quote: SentQuote; save: (result: Result) 
         <input value={memo} onChange={(e) => setMemo(e.target.value)} />
       </label>
       <div className="dialog-actions">
-        {quote.rule && accepted === '거절함' && <span className="sub">절연테이프 색상 기준의 반대 사례로 쓰입니다.</span>}
+        {quote.rule && accepted === '거절함' && <span className="sub">‘{ruleText(quote.rule).name}’ 기준의 반대 사례로 쓰입니다.</span>}
         <button type="submit" className="primary" disabled={!ready}>결과 저장</button>
       </div>
     </form>

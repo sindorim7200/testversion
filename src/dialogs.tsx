@@ -1,14 +1,11 @@
-import { useRef, useState } from 'react';
-import { missingSpecs, readSpecs } from './classify';
-import { reducer, rowFor, sameBasis, rowsOf, type Correction, type Row, type State } from './state';
+import { useEffect, useRef, useState } from 'react';
+import type { Correction } from '../core/state.ts';
+import { MISSED, REJECT, type HistoryItem, type QuoteRow } from '../core/service.ts';
+import { api } from './api.ts';
 import { amount, Choices, Dialog } from './ui';
 
-const MISSED = ['원문의 조건을 놓침', '규격을 잘못 읽음', '재고·납기 오류', '기준이 맞지 않음', '기타'] as const;
-const REJECT = ['사용 조건이 맞지 않음', '규격이 맞지 않음', '납기를 맞출 수 없음', '가격이 맞지 않음', '고객이 취소함', '기타'] as const;
-
-export function CorrectionDialog({ row, state, close, save }: {
-  row: Row;
-  state: State;
+export function CorrectionDialog({ row, close, save }: {
+  row: QuoteRow;
   close: () => void;
   save: (correction: Correction) => void;
 }) {
@@ -16,7 +13,7 @@ export function CorrectionDialog({ row, state, close, save }: {
   const [reason, setReason] = useState<(typeof MISSED)[number] | ''>('');
   const [memo, setMemo] = useState('');
   const [error, setError] = useState('');
-  const others = to === 'exception' ? sameBasis(rowsOf(state), row).length : 0;
+  const others = to === 'exception' ? row.peers : 0;
 
   return (
     <Dialog
@@ -63,6 +60,13 @@ export function RejectDialog({ close, save }: { close: () => void; save: (reason
   );
 }
 
+/** 입력이 잠시 멈추면 실행한다. 그 사이 값이 바뀌면 결과를 버린다. */
+export function later(work: (live: () => boolean) => void): () => void {
+  let live = true;
+  const timer = setTimeout(() => work(() => live), 200);
+  return () => { live = false; clearTimeout(timer); };
+}
+
 /** 클립보드 권한이 없는 환경에서는 입력란을 선택해 복사한다. */
 async function copyFrom(field: HTMLTextAreaElement): Promise<boolean> {
   try {
@@ -101,42 +105,52 @@ export function QuestionDialog({ initial, close, save }: { initial: string; clos
   );
 }
 
-const describe = (row: Row) => (row.result.kind === 'standard' ? '표준 건' : row.result.type);
+const describe = (row: QuoteRow) => (row.result.kind === 'standard' ? '표준 건' : row.result.type);
 
-export function AnswerDialog({ row, state, close, save }: {
-  row: Row;
-  state: State;
+export function AnswerDialog({ row, close, save }: {
+  row: QuoteRow;
   close: () => void;
-  save: (text: string, specs: Record<string, string>, place: Row['place']) => void;
+  save: (text: string, specs: Record<string, string>, place: QuoteRow['place']) => void;
 }) {
-  const { request } = row;
-  const names = missingSpecs(request);
+  const { request, missing: names } = row;
   const [text, setText] = useState('');
   const [specs, setSpecs] = useState<Record<string, string>>({});
-  const question = state.messages[request.id]?.filter((m) => m.from === '담당자').at(-1)?.text;
-
-  const read = (value: string) => {
-    setText(value);
-    setSpecs(readSpecs(value, names));
-  };
+  const [after, setAfter] = useState<QuoteRow | null>(null);
+  const [error, setError] = useState('');
+  const question = row.messages.filter((m) => m.from === '담당자').at(-1)?.text;
   const filled = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
-  const next = reducer(state, { type: 'answer', id: request.id, text, specs: filled });
-  const after = rowFor(next, next.requests.find((r) => r.id === request.id)!);
+
+  // 답변을 고치면 규격을 다시 읽는다.
+  useEffect(() => {
+    if (!text.trim()) { setSpecs({}); return; }
+    return later((live) => api.read(text, names).then((read) => live() && setSpecs(read.specs), () => {}));
+  }, [text]);
+
+  // 저장하기 전에 바뀔 분류를 서버에 물어본다.
+  const key = JSON.stringify(filled);
+  useEffect(() => {
+    setAfter(null);
+    if (!text.trim()) return;
+    return later((live) => api.preview({ type: 'answer', id: request.id, text, specs: filled }).then(
+      (next) => { if (live()) { setAfter(next); setError(''); } },
+      (e: Error) => live() && setError(e.message),
+    ));
+  }, [text, key]);
 
   return (
     <Dialog
       title="고객 답변 입력"
       sub={`${request.id} ${request.item} · ${amount(request)}`}
       close={close}
-      submit={() => text.trim() && save(text.trim(), filled, after.place)}
+      submit={() => after && save(text.trim(), filled, after.place)}
     >
       {question && <div className="field">보낸 질문<p className="plain">{question}</p></div>}
       <label className="field">
         받은 답변
-        <textarea rows={3} value={text} onChange={(e) => read(e.target.value)} />
+        <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       {request.sampleAnswer && !text && (
-        <button type="button" className="link" onClick={() => read(request.sampleAnswer!)}>예시 답변 넣기</button>
+        <button type="button" className="link" onClick={() => setText(request.sampleAnswer!)}>예시 답변 넣기</button>
       )}
       {names.length > 0 && (
         <>
@@ -153,13 +167,40 @@ export function AnswerDialog({ row, state, close, save }: {
       )}
       <div className="note info" aria-live="polite">
         <small>저장하면 이렇게 바뀝니다</small>
-        <b>{describe(row)} → {describe(after)}</b>
-        <span>{after.result.reason}</span>
+        <b>{after ? `${describe(row)} → ${describe(after)}` : text.trim() ? '확인하는 중' : '답변을 적으면 보여드립니다'}</b>
+        {after && <span>{after.result.reason}</span>}
       </div>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={close}>취소</button>
-        <button type="submit" className="primary" disabled={!text.trim()}>답변 저장</button>
+        <button type="submit" className="primary" disabled={!after}>답변 저장</button>
       </div>
+    </Dialog>
+  );
+}
+
+/** 견적 한 건에 누가 언제 무엇을 했는지 보여준다. */
+export function HistoryDialog({ id, close }: { id: string; close: () => void }) {
+  const [items, setItems] = useState<HistoryItem[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.history(id).then(setItems, (e: Error) => setError(e.message));
+  }, [id]);
+  return (
+    <Dialog title="처리 이력" sub={id} close={close} submit={close}>
+      {error && <p className="error" role="alert">{error}</p>}
+      {items?.length === 0 && <p className="section">아직 처리한 기록이 없습니다.</p>}
+      <ol className="history">
+        {items?.map((item) => (
+          <li key={item.seq}>
+            <small>{item.time} · {item.by} · 기준 버전 {item.version}</small>
+            <b className={item.undone ? 'undone' : ''}>{item.title}</b>{item.undone && <span className="chip">취소됨</span>}
+            {item.detail && <p>{item.detail}</p>}
+            {item.before && <p className="sub">당시 분류: {item.before}</p>}
+          </li>
+        ))}
+      </ol>
+      <div className="dialog-actions"><button type="submit">닫기</button></div>
     </Dialog>
   );
 }
